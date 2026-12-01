@@ -10,13 +10,53 @@ old_options <- options(width = 100)
 library(masque)
 set.seed(1)
 
+## ----null-fixture---------------------------------------------------------------------------------
+null_trial <- data.frame(
+  site = factor(rep(c("Roseworthy", "Minnipa", "Turretfield", "Hart"),
+                    each = 6L)),
+  rep = rep(seq_len(3L), 8L),
+  sown = as.Date("2021-05-01") + sample(0:30, 24L, replace = TRUE),
+  soil = factor(sample(c("clay", "loam", "sand"), 24L, replace = TRUE)),
+  rainfall = rep(c(300, 420, 510, 380), each = 6L),
+  yield = round(rnorm(24L, 3, 0.5), 2),
+  note = sprintf("plot note %d", seq_len(24L))
+)
+null_trial$yield[c(2L, 9L)] <- NA
+plan_null <- propose_roles(null_trial, detect = FALSE)
+knitr::kable(
+  plan_null[, c("col", "role", "action")],
+  caption = "The default masking plan."
+)
+s_null <- synthetic(mask(null_trial, plan_null, seed = 1L))
+knitr::kable(
+  head(s_null, 8L),
+  digits = 2,
+  caption = "The first eight rows of the default clone."
+)
+
+## ----null-checks----------------------------------------------------------------------------------
+identical(is.na(s_null$yield), is.na(null_trial$yield))
+tapply(s_null$rainfall, s_null$site, function(x) length(unique(x)))
+range(s_null$yield, na.rm = TRUE)
+quantile(null_trial$yield, c(0.01, 0.99), na.rm = TRUE)
+
+## ----null-standard--------------------------------------------------------------------------------
+s_std <- synthetic(
+  mask(null_trial, plan_null, seed = 1L, noise = "standard")
+)
+knitr::kable(
+  head(s_std[, c("site", "sown", "rainfall", "yield")], 4L),
+  digits = 2,
+  caption = "The first rows of a clone drawn with `noise = \"standard\"`."
+)
+
 ## ----design-alias---------------------------------------------------------------------------------
 df <- data.frame(
   site = factor(rep(c("Roseworthy", "Minnipa", "Turretfield"), each = 6L)),
   rep = rep(seq_len(3L), 6L),
   yield = rnorm(18L)
 )
-plan <- propose_roles(df, detect = FALSE)
+plan <- propose_roles(df, mode = "collaborate", detect = FALSE)
 plan <- set_role(plan, "site", role = "design", action = "alias")
 s <- synthetic(mask(df, plan, mode = "collaborate", seed = 1L))
 site_names_gone <- !any(as.character(s$site) %in% as.character(df$site))
@@ -50,7 +90,7 @@ arm <- factor(rep(c("ctrl", "treat"), each = n / 2L))
 yield <- 10 + 5 * (arm == "treat") + rnorm(n, sd = 2)
 trial <- data.frame(genotype = arm, yield = yield)
 
-plan <- propose_roles(trial, detect = FALSE)
+plan <- propose_roles(trial, mode = "local", detect = FALSE)
 plan <- set_role(plan, "genotype", role = "treatment", action = "scramble")
 plan <- set_role(plan, "yield", role = "outcome")
 
@@ -69,7 +109,7 @@ effect_cond <- effect_of(cond)
 
 knitr::kable(
   data.frame(
-    clone = c("marginal (default)", "conditional"),
+    clone = c("marginal", "conditional"),
     estimated_effect = c(effect_marg, effect_cond),
     true_effect = true_effect
   ),
@@ -103,8 +143,8 @@ knitr::kable(
 ## ----fig-conditional, eval = requireNamespace("ggplot2", quietly = TRUE), fig.cap = "Estimated treatment effect (yield units) on the marginal versus conditional clone, against the true effect fitted on the original trial (dashed line). The marginal clone collapses the effect toward zero; the conditional clone recovers it."----
 effect_df <- data.frame(
   clone = factor(
-    c("marginal (default)", "conditional"),
-    levels = c("marginal (default)", "conditional")
+    c("marginal", "conditional"),
+    levels = c("marginal", "conditional")
   ),
   estimated_effect = c(effect_marg, effect_cond)
 )
@@ -115,8 +155,7 @@ ggplot2::ggplot(
   ggplot2::geom_hline(yintercept = true_effect, linetype = "dashed") +
   ggplot2::scale_fill_viridis_d(guide = "none") +
   ggplot2::labs(
-    x = "clone", y = "estimated treatment effect (yield units)",
-    title = "Marginal versus conditional cloning of a known treatment effect"
+    x = "clone", y = "estimated treatment effect (yield units)"
   ) +
   ggplot2::theme_minimal()
 
@@ -139,9 +178,10 @@ x_u <- runif(n, -3, 3)
 y_u <- x_u^2 + rnorm(n, sd = 0.5)           # non-monotone (U-shaped)
 d <- data.frame(x_lin, y_lin, x_u, y_u)
 
-s <- synthetic(mask(d, propose_roles(d, detect = FALSE), seed = 1L))
+s <- synthetic(mask(d, propose_roles(d, mode = "local", detect = FALSE),
+                    mode = "local", seed = 1L))
 
-# R-squared of a quadratic fit captures association of any curvature.
+# R-squared of a quadratic fit captures a linear or a U-shaped association.
 fit_r2 <- function(x, y) summary(lm(y ~ poly(x, 2)))$r.squared
 knitr::kable(
   data.frame(
@@ -245,12 +285,11 @@ knitr::kable(
 )
 
 ## ----leaky-mask-----------------------------------------------------------------------------------
-plan <- set_role(plan, "yield", role = "outcome")
 plan <- set_role(plan, "contact_email", role = "covariate", action = "keep")
 plan <- set_role(plan, "rare_treatment", role = "covariate")
 m <- mask(df, plan, mode = "collaborate", seed = 1L)
 knitr::kable(
-  audit_mask(m)[, c("col", "leakage_class", "notes")],
+  audit_mask(m, print = FALSE)[, c("col", "leakage_class", "notes")],
   caption = paste0(
     "The mask-time audit: `contact_email` and `rare_treatment` both ",
     "flag HIGH."
@@ -287,7 +326,7 @@ knitr::kable(
   audit_mask(m_allowed, print = FALSE)[
     col == "yield", c("col", "leakage_class")
   ],
-  caption = "The same outcome, allowed by the custodian."
+  caption = "The same outcome, allowed by the data owner."
 )
 recipe(m_allowed)@allow_kept_outcome
 
@@ -331,11 +370,11 @@ knitr::kable(
 ## ----geo-by, eval = requireNamespace("maps", quietly = TRUE)--------------------------------------
 plots <- data.frame(
   trial = rep(c("T1", "T2"), each = 4L),
-  lat   = rep(c(-34.9, -35.2), each = 4L),
+  lat   = rep(c(-34.9, -35.2), each = 4L) + c(0, 1e-4, 2e-4, 3e-4),
   lon   = rep(c(138.6, 142.0), each = 4L)
 )
 masked <- jitter_coordinates(plots, "lat", "lon", by = "trial", seed = 1L)
-one_coord_per_trial <- nrow(unique(masked[c("lat", "lon")]))
+one_coord_per_trial <- nrow(unique(masked[c("lat", "lon")])) == 2L
 one_coord_per_trial
 
 ## ----geo-by-skip, eval = !requireNamespace("maps", quietly = TRUE), echo = FALSE, results = "asis"----

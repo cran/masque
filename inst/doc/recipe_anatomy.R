@@ -40,14 +40,14 @@ recipe(m_geo)@allow_unmasked_coords
 ## ----print-redacted-------------------------------------------------------------------------------
 rec
 
-## ----reveal, results = "hide"---------------------------------------------------------------------
+## ----reveal, message = FALSE----------------------------------------------------------------------
 reveal_maps(rec)
 
 ## ----roundtrip-pipeline---------------------------------------------------------------------------
 # Analyst trains on the synthetic clone.
 fit <- lm(yield ~ gen, data = synthetic(m))
 
-# Custodian re-targets the same pipeline onto the real data.
+# The data owner runs the same pipeline on the real data.
 orig_in_synth_space <- apply_recipe(df, rec)
 preds <- predict(fit, newdata = orig_in_synth_space)
 preds_match_nrow <- length(preds) == nrow(df)
@@ -64,14 +64,16 @@ try({
 drifted <- df
 levels(drifted$gen) <- c(levels(df$gen), "BRAND_NEW")
 drifted$gen[1] <- "BRAND_NEW"
-apply_recipe(drifted, rec)
+apply_recipe(drifted, rec, check_integrity = FALSE)
 })
 
 ## ----save-----------------------------------------------------------------------------------------
 tmp <- tempfile(fileext = ".rds")
 save_recipe(rec, tmp)
 rec2 <- read_recipe(tmp)
-fingerprint_survives_roundtrip <- identical(rec@integrity_fp, rec2@integrity_fp)
+fingerprint_survives_roundtrip <- identical(
+  rec@integrity_fp, rec2@integrity_fp
+)
 fingerprint_survives_roundtrip
 
 ## ----set-bundle-----------------------------------------------------------------------------------
@@ -82,7 +84,7 @@ ms <- mask_set(originals, mode = "collaborate", seed = 1L, quiet = TRUE)
 fwd_set <- apply_recipe(originals, recipe(ms))
 names(fwd_set)
 
-## ----fig-overlay, eval = requireNamespace("ggplot2", quietly = TRUE), fig.cap = "Density of yield, original trial against the synthetic clone the analyst develops against. The two distributions overlap closely because the default numeric synthesis preserves each column's marginal distribution."----
+## ----fig-overlay, eval = requireNamespace("ggplot2", quietly = TRUE), fig.cap = "Density of yield, original trial against the synthetic clone. The two distributions overlap closely because collaborate mode draws each re-simulated numeric column from its own marginal distribution.", fig.alt = "Two overlapping density curves of yield, original and synthetic, with nearly the same shape."----
 synth_tbl <- synthetic(m)
 overlay_df <- rbind(
   data.frame(value = df$yield, table = "original"),
@@ -92,8 +94,7 @@ ggplot2::ggplot(overlay_df, ggplot2::aes(x = value, fill = table)) +
   ggplot2::geom_density(alpha = 0.5) +
   ggplot2::scale_fill_viridis_d(name = "table") +
   ggplot2::labs(
-    x = "yield (t/ha)", y = "density",
-    title = "Original versus synthetic marginal distribution of yield"
+    x = "yield (t/ha)", y = "density"
   ) +
   ggplot2::theme_minimal()
 

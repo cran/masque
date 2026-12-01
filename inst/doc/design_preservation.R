@@ -204,7 +204,7 @@ trt_tbl <- do.call(rbind, lapply(names(specs), function(nm) {
 }))
 knitr::kable(trt_tbl)
 
-## ----figure, eval = has_agridat && has_ggplot2, fig.height = 5.5, fig.cap = "F statistic of each model term on the clone as a share of the original, median over twenty seeds, by ladder. Points on the dashed line are terms the clone reproduces exactly; the dotted line is the pass floor of one half. The levels ladder loses most of every blocking and environment term; the hierarchy ladder keeps them.", fig.alt = "Dot plot of clone-to-original F ratios for every design term, two ladders side by side."----
+## ----figure, eval = has_agridat && has_ggplot2, fig.height = 5.5, fig.cap = "F statistic of each model term on the clone as a share of the original, median over twenty seeds, by ladder. Points on the dashed line are terms with the same F on clone and original, and the dotted line is the pass floor of one half. The levels ladder loses most of every blocking and environment term; the hierarchy ladder keeps them.", fig.alt = "Dot plot of the clone-to-original F ratio of each model term whose F on the original is at least 2, one row per term, coloured by ladder and grouped by term kind."----
 plot_df <- rbind(
   data.frame(term_tbl[, c("design", "term", "kind")], ladder = "levels",
     ratio = term_tbl$F_levels / term_tbl$F_original),
